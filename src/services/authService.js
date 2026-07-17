@@ -64,40 +64,39 @@ function messageForStatus(status) {
 }
 
 export async function loginRequest({ role, userId, password }) {
-  if (USE_MOCK) {
-    await new Promise((r) => setTimeout(r, 600)); // simulate network latency
-    const found = findByUsername(userId);
+  // 🚀 DIRECT FLASK BACKEND CALL (No Mock to ensure MySQL check)
+  try {
+    const response = await fetch('http://localhost:5000/api/login', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      // userId ko 'username' key ke roop me bhej rahe hain kyunki backend me username likha hai
+      body: JSON.stringify({ 
+        username: userId, 
+        role: role, 
+        password: password 
+      }),
+    });
 
-    if (!found || found.password !== password) {
-      const err = new Error('Invalid User ID or password.');
-      err.code = 'INVALID_CREDENTIALS';
-      throw err;
-    }
-    if (found.role !== role) {
-      const err = new Error('Selected role does not match this account. Please choose the correct role.');
-      err.code = 'ROLE_MISMATCH';
-      throw err;
-    }
-    const statusMessage = messageForStatus(found.status);
-    if (statusMessage) {
-      const err = new Error(statusMessage);
-      err.code = 'ACCOUNT_' + found.status.toUpperCase().replace(/\s+/g, '_');
-      throw err;
+    const data = await response.json();
+
+    if (!response.ok) {
+      // Agar backend error deta hai (jaise pending status ya wrong password)
+      throw new Error(data.error || 'Login failed');
     }
 
-    found.lastLogin = new Date().toISOString();
-    const token = buildMockToken(found);
-    const refreshToken = buildMockToken(found, 60 * 60 * 24 * 7);
+    // React App ko lagta hai ki token aur user structured format me milenge, hum use format karke return karte hain
     return {
-      token,
-      refreshToken,
-      user: { id: found.id, name: found.username, email: found.email, role: found.role },
+      token: "mock-session-token", // Session browser handle karega, placeholder token diya hai
+      refreshToken: "mock-refresh-token",
+      user: data.user
     };
-  }
 
-  // Real backend call (Express + JWT + bcrypt + MongoDB - see /backend).
-  const { data } = await api.post('/auth/login', { role, userId, password });
-  return data; // expected shape: { token, refreshToken, user }
+  } catch (err) {
+    console.error("Login API Error:", err);
+    throw err;
+  }
 }
 
 /**
@@ -107,35 +106,27 @@ export async function loginRequest({ role, userId, password }) {
  * on the backend, per the spec's defense-in-depth requirement).
  */
 export async function registerRequest({ username, email, phone, role, password }) {
-  if (USE_MOCK) {
-    await new Promise((r) => setTimeout(r, 600));
-
-    if (findByUsername(username)) {
-      const err = new Error('This username is already taken.');
-      err.code = 'DUPLICATE_USERNAME';
-      throw err;
-    }
-    if (findByEmail(email)) {
-      const err = new Error('An account with this email already exists.');
-      err.code = 'DUPLICATE_EMAIL';
-      throw err;
-    }
-
-    const user = insertUser({
-      username,
-      email,
-      phone,
-      password, // NOTE: mock only. Real backend hashes with bcrypt before saving.
-      role,
-      status: ACCOUNT_STATUS.PENDING,
-      createdBy: 'self-registration',
+  // 🚀 DIRECT FLASK BACKEND CALL (No Mock)
+  try {
+    const response = await fetch('http://localhost:5000/api/register', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ username, email, phone, role, password }),
     });
 
-    return { user };
+    const data = await response.json();
+    
+    if (!response.ok) {
+      throw new Error(data.error || 'Failed to submit access request.');
+    }
+    
+    return data;
+  } catch (err) {
+    console.error("Registration API Error:", err);
+    throw err;
   }
-
-  const { data } = await api.post('/auth/register', { username, email, phone, role, password });
-  return data;
 }
 
 export async function refreshTokenRequest(refreshToken) {

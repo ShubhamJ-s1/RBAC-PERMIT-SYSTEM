@@ -1,80 +1,83 @@
-import mongoose from 'mongoose';
-import bcrypt from 'bcryptjs';
-import { ROLE_VALUES, ACCOUNT_STATUS_VALUES } from '../data/roles.js';
+import { DataTypes } from 'sequelize';
+import { sequelize } from '../config/db.js';
+import bcrypt from 'bcrypt';
 
-/**
- * MODIFIED: Extended per the registration/approval workflow spec (section 12).
- * Added: username (the login "User ID"), phone, status + its lifecycle
- * timestamps/actors, lastLogin, createdBy/updatedBy, isActive flag.
- * `email` and `password` (bcrypt-hashed) are unchanged from the original model.
- */
-const userSchema = new mongoose.Schema(
-  {
-    username: { type: String, required: true, unique: true, trim: true, minlength: 3 },
-    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
-    phone: { type: String, required: true, trim: true },
-    password: { type: String, required: true, minlength: 8, select: false },
-    role: { type: String, required: true, enum: ROLE_VALUES },
-
-    status: {
-      type: String,
-      required: true,
-      enum: ACCOUNT_STATUS_VALUES,
-      default: 'Pending Approval',
-    },
-
-    registrationDate: { type: Date, default: Date.now },
-    approvalDate: { type: Date, default: null },
-    approvedBy: { type: String, default: null }, // admin username/name who approved
-    rejectionReason: { type: String, default: null },
-
-    lastLogin: { type: Date, default: null },
-    createdBy: { type: String, default: null }, // 'self-registration' | admin name | 'system-seed'
-    updatedBy: { type: String, default: null },
-
-    // Kept for backwards compatibility with the original model / any
-    // existing code that reads isActive directly; status is now the
-    // source of truth and isActive is derived from it on save.
-    isActive: { type: Boolean, default: false },
+const User = sequelize.define('User', {
+  id: {
+    type: DataTypes.INTEGER,
+    autoIncrement: true,
+    primaryKey: true
   },
-  { timestamps: true }
-);
-
-// Keep isActive in sync with status so old code paths (and DB queries)
-// that check isActive still work correctly after this migration.
-userSchema.pre('save', function syncActiveFlag(next) {
-  this.isActive = this.status === 'Active';
-  next();
+  username: {
+    type: DataTypes.STRING,
+    allowNull: false,
+    unique: true
+  },
+  email: {
+    type: DataTypes.STRING,
+    allowNull: false,
+    unique: true,
+    validate: {
+      isEmail: true
+    }
+  },
+  phone: {
+    type: DataTypes.STRING,
+    allowNull: true
+  },
+  password: {
+    type: DataTypes.STRING,
+    allowNull: false
+  },
+  role: {
+    type: DataTypes.STRING,
+    allowNull: false,
+    defaultValue: 'user'
+  },
+  status: {
+    type: DataTypes.STRING,
+    allowNull: false,
+    defaultValue: 'Pending Approval' // ACCOUNT_STATUS.PENDING
+  },
+  lastLogin: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  createdBy: {
+    type: DataTypes.STRING,
+    allowNull: true,
+    defaultValue: 'self-registration'
+  }
+}, {
+  timestamps: true,
+  hooks: {
+    // User create hone se pehle password ko automatically hash (encrypt) karne ke liye
+    beforeCreate: async (user) => {
+      if (user.password) {
+        const salt = await bcrypt.genSalt(10);
+        user.password = await bcrypt.hash(user.password, salt);
+      }
+    },
+    // User update hone par agar password badla hai toh hash karne ke liye
+    beforeUpdate: async (user) => {
+      if (user.changed('password')) {
+        const salt = await bcrypt.genSalt(10);
+        user.password = await bcrypt.hash(user.password, salt);
+      }
+    }
+  }
 });
 
-// Hash the password whenever it is created/changed.
-userSchema.pre('save', async function hashPassword(next) {
-  if (!this.isModified('password')) return next();
-  const salt = await bcrypt.genSalt(10);
-  this.password = await bcrypt.hash(this.password, salt);
-  next();
-});
-
-userSchema.methods.comparePassword = function comparePassword(candidate) {
-  return bcrypt.compare(candidate, this.password);
+// Helper Method 1: Password compare karne ke liye (Jo login route me use ho raha hai)
+User.prototype.comparePassword = async function (candidatePassword) {
+  return await bcrypt.compare(candidatePassword, this.password);
 };
 
-userSchema.methods.toSafeJSON = function toSafeJSON() {
-  return {
-    id: this._id,
-    username: this.username,
-    email: this.email,
-    phone: this.phone,
-    role: this.role,
-    status: this.status,
-    registrationDate: this.registrationDate,
-    approvalDate: this.approvalDate,
-    approvedBy: this.approvedBy,
-    rejectionReason: this.rejectionReason,
-    lastLogin: this.lastLogin,
-    createdBy: this.createdBy,
-    updatedBy: this.updatedBy,
-  };
+// Helper Method 2: Response me se password hata kar safe data bhejne ke liye
+User.prototype.toSafeJSON = function () {
+  const values = { ...this.get() };
+  delete values.password; // Sensitive data ko remove kar rahe hain
+  return values;
 };
 
-export default mongoose.model('User', userSchema);
+export default User;

@@ -1,8 +1,8 @@
 import { lazy } from 'react';
 import { PAGES, PAGE_META, permissions, ROLES } from './permissions';
+import { Navigate } from 'react-router-dom';
 
 // Lazy-loaded page components (code-splitting per route).
-const Dashboard = lazy(() => import('../pages/Dashboard.jsx'));
 const Permits = lazy(() => import('../pages/Permits.jsx'));
 const CreatePermit = lazy(() => import('../pages/CreatePermit.jsx'));
 const Reports = lazy(() => import('../pages/Reports.jsx'));
@@ -28,7 +28,7 @@ function rolesFor(pageKey) {
 }
 
 export const routes = [
-  { pageKey: PAGES.DASHBOARD, path: PAGE_META[PAGES.DASHBOARD].path, component: Dashboard, roles: rolesFor(PAGES.DASHBOARD) },
+  { path: "/", element: <Navigate to="/login" replace />,},
   { pageKey: PAGES.PERMITS, path: PAGE_META[PAGES.PERMITS].path, component: Permits, roles: rolesFor(PAGES.PERMITS) },
   { pageKey: PAGES.CREATE_PERMIT, path: PAGE_META[PAGES.CREATE_PERMIT].path, component: CreatePermit, roles: rolesFor(PAGES.CREATE_PERMIT) },
   { pageKey: PAGES.REPORTS, path: PAGE_META[PAGES.REPORTS].path, component: Reports, roles: rolesFor(PAGES.REPORTS) },
